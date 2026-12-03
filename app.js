@@ -22,6 +22,12 @@ const normalize = value =>
     .normalize("NFKC")
     .toLocaleLowerCase("ja");
 let products = [];
+let catalogAvailable = false;
+let currentRequest = null;
+const catalogEndpoint =
+  "https://liveops-xxapqrme.manus.space/api/public/catalog";
+const refreshIntervalMs = 30_000;
+const requestTimeoutMs = 15_000;
 
 function safePublicUrl(value) {
   if (typeof value !== "string") return false;
@@ -166,6 +172,36 @@ function addOptions(select, values) {
   }
 }
 
+function rebuildOptions(select, values, label, fixedValues = []) {
+  const selection = select.value;
+  // options.length also keeps the small, DOM-free regression fixtures in sync.
+  select.options.length = 0;
+  select.replaceChildren();
+  const all = element("option", "", label);
+  all.value = "";
+  select.append(all);
+  addOptions(select, [...fixedValues, ...values]);
+  select.value = Array.from(select.options).some(
+    option => option.value === selection
+  )
+    ? selection
+    : "";
+}
+
+function rebuildFilters() {
+  rebuildOptions(
+    elements.brand,
+    products.map(product => product.brand),
+    "すべてのブランド"
+  );
+  rebuildOptions(
+    elements.category,
+    products.map(product => product.category),
+    "すべてのジャンル",
+    ["日本未発売"]
+  );
+}
+
 function productCard(product, index) {
   const card = element("article", "product-card");
   const top = element("div", "card-top");
@@ -280,51 +316,121 @@ function resetFilters() {
   elements.search.value = "";
   elements.brand.value = "";
   elements.category.value = "";
-  render();
+  renderCatalog();
   elements.search.focus();
 }
 
+function clearCatalog() {
+  products = [];
+  catalogAvailable = false;
+  rebuildFilters();
+  elements.total.textContent = "—";
+  elements.updated.textContent = "更新情報を取得できません";
+  elements.summary.textContent = "商品情報を読み込めませんでした";
+  elements.grid.replaceChildren();
+  elements.empty.hidden = true;
+  elements.error.hidden = false;
+  elements.reset.hidden =
+    !elements.search.value.trim() &&
+    !elements.brand.value &&
+    !elements.category.value;
+}
+
+function renderCatalog() {
+  if (catalogAvailable) render();
+  else clearCatalog();
+}
+
+function validateCatalog(catalog) {
+  const generatedAt = catalog?.generatedAt;
+  if (
+    !catalog ||
+    !Array.isArray(catalog.products) ||
+    ![undefined, 2, 3].includes(catalog.schemaVersion) ||
+    typeof generatedAt !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(generatedAt) ||
+    !Number.isFinite(Date.parse(generatedAt)) ||
+    new Date(generatedAt).toISOString() !==
+      (generatedAt.includes(".")
+        ? generatedAt
+        : generatedAt.replace(/Z$/, ".000Z"))
+  ) {
+    throw new Error("Invalid public catalog");
+  }
+  const normalized = catalog.products.map(normalizePublicProduct);
+  if (
+    normalized.some(product => !product) ||
+    new Set(normalized.map(product => product.sku)).size !== normalized.length
+  ) {
+    throw new Error("Invalid public products");
+  }
+  return { generatedAt, products: normalized };
+}
+
+function pageIsVisible() {
+  return document.visibilityState !== "hidden";
+}
+
 async function loadCatalog() {
+  if (!pageIsVisible() || currentRequest) return;
+  // Feature guards retain compatibility with DOM-free legacy validator tests.
+  // Supported browsers provide AbortController and timers for the full deadline.
+  const controller =
+    typeof AbortController === "function" ? new AbortController() : null;
+  const request = { controller, timer: null };
+  currentRequest = request;
   try {
-    const response = await fetch("./products.json", { cache: "no-store" });
-    if (!response.ok) throw new Error("商品データが取得できません");
-    const catalog = await response.json();
-    if (
-      !catalog ||
-      !Array.isArray(catalog.products) ||
-      ![undefined, 2, 3].includes(catalog.schemaVersion) ||
-      !Number.isFinite(Date.parse(catalog.generatedAt))
-    ) {
-      throw new Error("商品データの形式が正しくありません");
-    }
-    products = catalog.products.map(normalizePublicProduct).filter(Boolean);
+    const pending = (async () => {
+      const response = await fetch(catalogEndpoint, {
+        credentials: "omit",
+        cache: "no-store",
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      if (!response.ok) throw new Error("Catalog unavailable");
+      return response.json();
+    })();
+    const deadline =
+      typeof setTimeout === "function"
+        ? new Promise((_, reject) => {
+            request.timer = setTimeout(() => {
+              controller?.abort();
+              reject(new Error("Catalog request timed out"));
+            }, requestTimeoutMs);
+          })
+        : null;
+    // The deadline covers both headers and JSON decoding; late responses cannot
+    // commit after an aborted request or overwrite a newer successful refresh.
+    const catalog = validateCatalog(
+      await (deadline ? Promise.race([pending, deadline]) : pending)
+    );
+    if (currentRequest !== request || controller?.signal.aborted) return;
+    products = catalog.products;
+    catalogAvailable = true;
     elements.total.textContent = String(products.length).padStart(2, "0");
     elements.updated.textContent = `${new Intl.DateTimeFormat("ja-JP", { year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Tokyo" }).format(new Date(catalog.generatedAt))} 更新`;
-    addOptions(
-      elements.brand,
-      products.map(product => product.brand)
-    );
-    addOptions(
-      elements.category,
-      products.map(product => product.category)
-    );
+    rebuildFilters();
     render();
   } catch {
-    elements.total.textContent = "—";
-    elements.updated.textContent = "更新情報を取得できません";
-    elements.summary.textContent = "商品情報を読み込めませんでした";
-    elements.grid.replaceChildren();
-    elements.empty.hidden = true;
-    elements.error.hidden = false;
+    if (currentRequest === request) clearCatalog();
+  } finally {
+    if (request.timer !== null && typeof clearTimeout === "function")
+      clearTimeout(request.timer);
+    if (currentRequest === request) currentRequest = null;
   }
 }
 
-elements.search.addEventListener("input", render);
-elements.brand.addEventListener("change", render);
-elements.category.addEventListener("change", render);
+elements.search.addEventListener("input", renderCatalog);
+elements.brand.addEventListener("change", renderCatalog);
+elements.category.addEventListener("change", renderCatalog);
 elements.reset.addEventListener("click", resetFilters);
 elements.emptyReset.addEventListener("click", resetFilters);
 document.querySelector("#footer-year").textContent = String(
   new Date().getFullYear()
 );
+if (typeof setInterval === "function")
+  setInterval(loadCatalog, refreshIntervalMs);
+if (typeof window !== "undefined")
+  window.addEventListener("focus", loadCatalog);
+if (typeof document.addEventListener === "function")
+  document.addEventListener("visibilitychange", loadCatalog);
 loadCatalog();

@@ -7,7 +7,7 @@
     <meta name="referrer" content="no-referrer" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https:; connect-src 'self'; base-uri 'none'; form-action 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https:; connect-src https://liveops-xxapqrme.manus.space/api/public/catalog; base-uri 'none'; form-action 'none'"
     />
     <meta
       name="description"
@@ -17,7 +17,7 @@
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="stylesheet" href="./styles.css" />
     <title>商品カタログ｜LiveOps</title>
-    <script src="./app.js" defer></script>
+    <script src="./app.js?v=visibility-sync-20261204" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -137,7 +137,9 @@
           <div id="error-state" class="empty-state" hidden>
             <div class="empty-mark" aria-hidden="true">!</div>
             <h3>商品情報を読み込めませんでした</h3>
-            <p>時間をおいてページを再読み込みしてください。</p>
+            <p>
+              このページを表示している間は自動で再取得します。時間をおいてお試しください。
+            </p>
           </div>
         </section>
       </main>
@@ -147,7 +149,7 @@
           liveops<span>.</span><small>FOR STREAMERS</small>
         </div>
         <p>
-          掲載内容は表示されている更新日時時点の情報です。<br />一般卸価格は全社共通の税抜価格です。会社別の取引価格は掲載しません。<br />定価の税区分や最新情報はご担当者にご確認ください。資料はリンク先の閲覧権限が適用されます。
+          商品情報は確認済みの掲載内容です。公開・非表示の状態は、ページ表示中に30秒間隔で再確認します（通信時間等により反映に時間がかかります）。<br />新商品・価格・画像・資料の変更は、確認後に反映します。一般卸価格は全社共通の税抜価格です。会社別の取引価格は掲載しません。<br />定価の税区分や最新情報はご担当者にご確認ください。資料はリンク先の閲覧権限が適用されます。
         </p>
         <span class="footer-end"
           >PRODUCT COLLECTION&nbsp; · &nbsp;<span id="footer-year"
