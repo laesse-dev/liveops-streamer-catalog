@@ -116,6 +116,10 @@ function normalizePublicProduct(product) {
       ? null
       : product.standardWholesalePriceYen;
   const imageUrl = product.imageUrl === undefined ? "" : product.imageUrl;
+  const minimum =
+    product.tiktokMinimumSalesPriceGrossYen === undefined
+      ? null
+      : product.tiktokMinimumSalesPriceGrossYen;
   if (
     typeof product.name !== "string" ||
     !product.name.trim() ||
@@ -125,6 +129,14 @@ function normalizePublicProduct(product) {
     typeof product.category !== "string" ||
     !safePublicUrl(product.materialUrl) ||
     !safeImageUrl(imageUrl) ||
+    !(
+      minimum === null ||
+      (typeof minimum === "number" &&
+        Number.isFinite(minimum) &&
+        minimum >= 0 &&
+        minimum <= 2_200_000_000 &&
+        /^\d+(?:\.\d)?$/.test(String(minimum)))
+    ) ||
     !(
       product.listPriceYen === null ||
       (Number.isSafeInteger(product.listPriceYen) && product.listPriceYen >= 0)
@@ -147,6 +159,7 @@ function normalizePublicProduct(product) {
     materialUrl: product.materialUrl,
     standardWholesalePriceYen,
     imageUrl,
+    tiktokMinimumSalesPriceGrossYen: minimum,
   };
 }
 
@@ -273,6 +286,23 @@ function productCard(product, index) {
     )
   );
   bottom.append(price, wholesale);
+  const minimumValue = product.tiktokMinimumSalesPriceGrossYen ?? null;
+  const minimum = element("div", "card-detail card-minimum-price");
+  minimum.append(
+    element("span", "card-detail-label", "TikTok最低販売価格（税込）"),
+    element(
+      "strong",
+      minimumValue === null ? "price-unset" : "price-value",
+      minimumValue === null
+        ? "未登録"
+        : new Intl.NumberFormat("ja-JP", {
+            style: "currency",
+            currency: "JPY",
+            maximumFractionDigits: 1,
+          }).format(minimumValue)
+    )
+  );
+  bottom.append(minimum);
   const material = product.materialUrl
     ? element("a", "material-link", "商品資料を見る")
     : element("span", "material-link material-unavailable", "資料は未登録");
@@ -346,7 +376,7 @@ function validateCatalog(catalog) {
   if (
     !catalog ||
     !Array.isArray(catalog.products) ||
-    ![undefined, 2, 3].includes(catalog.schemaVersion) ||
+    ![undefined, 2, 3, 4].includes(catalog.schemaVersion) ||
     typeof generatedAt !== "string" ||
     !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(generatedAt) ||
     !Number.isFinite(Date.parse(generatedAt)) ||
